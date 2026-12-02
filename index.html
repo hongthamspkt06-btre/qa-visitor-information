@@ -568,7 +568,8 @@
   .update-body{ min-width:0; overflow-wrap:anywhere; }
   .update-body b{ color:var(--navy); }
   .update-name{ color:var(--navy); }
-  .update-meta .update-chg, .update-name .update-chg{ font-weight:800; color:var(--navy); }
+  .update-revised{ color:var(--text); }
+  .update-revised .update-chg{ font-weight:800; color:var(--navy); }
   .update-item.cancelled .update-body{ text-decoration:line-through; color:var(--text-muted); }
   .update-meta{ color:var(--text-muted); }
   .update-changed{ color:#2E68C4; font-weight:600; }
@@ -1036,7 +1037,7 @@
   function renderUpdateBlock(){
     const today = todayStr();
     const box = document.getElementById('updateContainer');
-    const items = entries.filter(e => e.createdOn === today || e.revisedOn === today)
+    const items = entries.filter(e => e.id >= 0 && (e.createdOn === today || e.revisedOn === today))   // new rows appear only once saved
       .sort((a, b) => {
         const pa = a.id < 0, pb = b.id < 0;          // rows still being saved are the newest
         if(pa !== pb) return pa ? -1 : 1;
@@ -1059,15 +1060,14 @@
       const range = e.from ? (fmtYmdSlash(e.from) + (e.to && e.to !== e.from ? '~' + fmtYmdSlash(e.to) : '')) : '';
       let nameHtml, meta, changed = '';
       if(type === 'revised'){
-        // Revised: Visitor Name, Company/ Buyer, Factory/Dept. (plus dates / time when they were changed); changed values in bold
+        // Revised: From, To, Time, Visitor Name, Company/ Buyer, Factory/Dept. in this order; only the changed values are bold
         const ch = (Array.isArray(e.changed) ? e.changed : []);
         const fmt = (key, text) => ch.includes(key) ? `<b class="update-chg">${escapeHtml(text)}</b>` : escapeHtml(text);
-        nameHtml = `<span class="update-name">${fmt('visitorName', e.visitorName || '')}</span>`;
         const parts = [];
-        if(e.companyBuyer) parts.push(fmt('companyBuyer', e.companyBuyer));
-        if(e.factoryDept) parts.push(fmt('factoryDept', e.factoryDept));
-        if(range && (ch.includes('from') || ch.includes('to'))) parts.push(fmt('from', range));
-        if(e.time && ch.includes('time')) parts.push(fmt('time', e.time));
+        [['from', fmtYmdSlash(e.from)], ['to', fmtYmdSlash(e.to)], ['time', e.time],
+         ['visitorName', e.visitorName], ['companyBuyer', e.companyBuyer], ['factoryDept', e.factoryDept]]
+          .forEach(([k, v]) => { if(v) parts.push(fmt(k, v)); });
+        nameHtml = '';
         meta = parts.join(' · ');
       } else {
         nameHtml = `<b>${escapeHtml(e.visitorName || '')}</b>`;
@@ -1075,7 +1075,7 @@
       }
       html += `<div class="update-item ${type}"><span class="update-tag ${type}">${tag}</span>` +
         `<div class="update-body">${nameHtml}` +
-        (meta ? ` <span class="update-meta">— ${meta}</span>` : '') + changed + '</div></div>';
+        (meta ? (type === 'revised' ? `<span class="update-meta update-revised">${meta}</span>` : ` <span class="update-meta">— ${meta}</span>`) : '') + changed + '</div></div>';
     });
     box.innerHTML = html + '</div>';
   }
@@ -1494,7 +1494,9 @@
       pendingSaves++;
       store.add(newData).then(saved => {
         const i = entries.findIndex(e => e.id === tempId);
-        if(i >= 0) entries[i] = saved; else entries.push(saved);
+        const keep = Object.assign({}, saved);
+        if(!keep.createdOn) keep.createdOn = newData.createdOn;
+        if(i >= 0) entries[i] = keep; else entries.push(keep);
         refreshViews();
       }).catch(err => {
         const i = entries.findIndex(e => e.id === tempId);
