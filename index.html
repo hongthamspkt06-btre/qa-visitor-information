@@ -246,6 +246,25 @@
     background:var(--white);
   }
 
+  .buyer-row{
+    display:flex;
+    gap:5px;
+  }
+
+  .buyer-row select{
+    flex:1;
+    min-width:0;
+  }
+
+  .buyer-row input[type="text"]{
+    flex:1;
+    min-width:0;
+  }
+
+  .buyer-row input[hidden]{
+    display:none;
+  }
+
   .btn-add{
     height:9.4mm;
     background:#3B7DDE;
@@ -637,7 +656,23 @@
 
         <div class="field">
           <label for="companyBuyer">Company/ Buyer</label>
-          <input type="text" id="companyBuyer" placeholder="Enter company or buyer">
+          <div class="buyer-row">
+            <select id="companyBuyer">
+              <option value="">Select</option>
+              <option>A&amp;F</option>
+              <option>AEO</option>
+              <option>Pink/Carter's</option>
+              <option>CostCo</option>
+              <option>Duluth/Cotton-On</option>
+              <option>Target</option>
+              <option>F6 Uniqlo</option>
+              <option>F7 Uniqlo</option>
+              <option>Wal-Mart</option>
+              <option>Lab</option>
+              <option>Other</option>
+            </select>
+            <input type="text" id="companyBuyerOther" placeholder="Enter company" hidden>
+          </div>
         </div>
 
         <div class="field">
@@ -703,6 +738,7 @@
       <div class="list-header">
         <div class="block-title">Entry List</div>
         <div class="list-search">
+          <div class="search-item"><label for="searchWeek">Week</label><select id="searchWeek"></select></div>
           <div class="search-item"><label for="searchFrom">From</label><input type="date" id="searchFrom"></div>
           <div class="search-item"><label for="searchTo">To</label><input type="date" id="searchTo"></div>
           <div class="search-item"><label for="searchTeam">Team</label><select id="searchTeam"></select></div>
@@ -881,20 +917,58 @@
   // its USV Staff belongs to the chosen Team (same mapping as the Summary tab) and Factory/Dept is equal
   function entryMatchesSearch(e){
     const sf = searchFrom.value, st = searchTo.value, team = searchTeam.value, fac = searchFactory.value;
-    if(team && STAFF_TO_BUYER[normKey(e.usvStaff)] !== team) return false;
+    if(team && buyerOf(e.companyBuyer) !== team) return false;
     if(fac && e.factoryDept !== fac) return false;
     const start = e.from || e.to || '', end = e.to || e.from || '';
     if(sf && (!end || end < sf)) return false;
     if(st && (!start || start > st)) return false;
+    // Week filter (default = current week); ignored when a From / To date range is typed in
+    if(!sf && !st && searchWeek.value){
+      const mon = searchWeek.value, sun = ymd(addDays(parseYmd(mon), 6));
+      if(!end || end < mon || !start || start > sun) return false;
+    }
     return true;
   }
 
+  // Week dropdown (Mon~Sat label): weeks of every year found in the data + the current year; current week by default
+  const searchWeek = document.getElementById('searchWeek');
+  function populateSearchWeek(){
+    const curYear = new Date().getFullYear();
+    const years = new Set([curYear]);
+    entries.forEach(e => [e.from, e.to].forEach(s => { const d = parseYmd(s); if(d) years.add(d.getFullYear()); }));
+    const mondays = [];
+    years.forEach(y => {
+      let m = mondayOf(new Date(y, 0, 1));
+      if(addDays(m, 5) < new Date(y, 0, 1)) m = addDays(m, 7);
+      const last = mondayOf(new Date(y, 11, 31));
+      for(; m <= last; m = addDays(m, 7)) mondays.push(new Date(m));
+    });
+    mondays.sort((a, b) => b - a);
+    const multiYear = years.size > 1;
+    const curMon = ymd(mondayOf(new Date()));
+    const prev = searchWeek.value;
+    searchWeek.innerHTML = mondays.map(m => {
+      const sat = addDays(m, 5);
+      const label = (multiYear ? m.getFullYear() + ' · ' : '') + `${m.getMonth() + 1}.${m.getDate()}~${sat.getMonth() + 1}.${sat.getDate()}`;
+      return `<option value="${ymd(m)}">${label}</option>`;
+    }).join('');
+    const want = prev && mondays.some(m => ymd(m) === prev) ? prev : curMon;
+    searchWeek.value = want;
+  }
+  populateSearchWeek();
+
   [searchFrom, searchTo, searchTeam, searchFactory].forEach(el => el.addEventListener('change', () => renderEntryList()));
+  // Choosing another week shows it right away and reloads the data from the backend
+  searchWeek.addEventListener('change', () => {
+    renderEntryList();
+    reloadEntries(true);
+  });
   document.getElementById('searchClear').addEventListener('click', () => {
     searchFrom.value = '';
     searchTo.value = '';
     searchTeam.value = '';
     searchFactory.value = '';
+    searchWeek.value = ymd(mondayOf(new Date()));
     renderEntryList();
   });
 
@@ -1049,11 +1123,38 @@
   const revisingNote = document.getElementById('revisingNote');
   const revisingText = document.getElementById('revisingText');
 
+  // Company/ Buyer: dropdown; "Other" reveals a free-text box. The stored value is the buyer name,
+  // or the typed text for Other (any text that is not a listed buyer counts as Other in the Summary).
+  const buyerSelectEl = document.getElementById('companyBuyer');
+  const buyerOtherEl = document.getElementById('companyBuyerOther');
+  function syncBuyerOther(){
+    const isOther = buyerSelectEl.value === 'Other';
+    buyerOtherEl.hidden = !isOther;
+    if(!isOther) buyerOtherEl.value = '';
+  }
+  buyerSelectEl.addEventListener('change', () => {
+    syncBuyerOther();
+    if(buyerSelectEl.value === 'Other') buyerOtherEl.focus();
+  });
+  function getBuyerField(){
+    if(buyerSelectEl.value === 'Other') return buyerOtherEl.value.trim() || 'Other';
+    return buyerSelectEl.value;
+  }
+  function setBuyerField(val){
+    val = String(val || '').trim();
+    const hit = BUYERS.find(b => b.name !== 'Other' && normKey(b.name) === normKey(val));
+    if(!val){ buyerSelectEl.value = ''; }
+    else if(hit){ buyerSelectEl.value = hit.name; }
+    else { buyerSelectEl.value = 'Other'; }
+    syncBuyerOther();
+    if(buyerSelectEl.value === 'Other' && val && normKey(val) !== 'other') buyerOtherEl.value = val;
+  }
+
   function resetForm(){
     document.getElementById('fromDate').value = '';
     document.getElementById('toDate').value = '';
     document.getElementById('visitorName').value = '';
-    document.getElementById('companyBuyer').value = '';
+    setBuyerField('');
     document.getElementById('purpose').value = '';
     document.getElementById('remark').value = '';
     document.getElementById('factoryDept').value = '';
@@ -1076,7 +1177,7 @@
     timeInputEl.value = m ? m[1] : '';
     ampmSelectEl.value = m ? m[2] : 'AM';
     document.getElementById('visitorName').value = entry.visitorName || '';
-    document.getElementById('companyBuyer').value = entry.companyBuyer || '';
+    setBuyerField(entry.companyBuyer || '');
     document.getElementById('factoryDept').value = entry.factoryDept || '';
     document.getElementById('usvStaff').value = entry.usvStaff || '';
     document.getElementById('foreignerManager').value = entry.foreignerManager || '';
@@ -1210,6 +1311,7 @@
       if(pendingSaves > 0) return;   // do not overwrite rows that are still being saved
       entries.length = 0;
       list.forEach(e => entries.push(e));
+      populateSearchWeek();
       if(editingId !== null && !entries.some(e => e.id === editingId)){
         exitReviseMode();
         resetForm();
@@ -1271,7 +1373,7 @@
       to: document.getElementById('toDate').value,
       time: timeVal,
       visitorName: visitorName,
-      companyBuyer: document.getElementById('companyBuyer').value.trim(),
+      companyBuyer: getBuyerField(),
       factoryDept: document.getElementById('factoryDept').value,
       usvStaff: document.getElementById('usvStaff').value,
       foreignerManager: document.getElementById('foreignerManager').value,
@@ -1388,7 +1490,8 @@
 
   // Sheet name like the template ("9.21~9.26"): Monday ~ Saturday of the current week
   function weekSheetName(){
-    const now = new Date();
+    // Uses the week chosen in the Entry List (current week by default)
+    const now = parseYmd(searchWeek.value) || new Date();
     const back = (now.getDay() + 6) % 7;            // days since Monday (Sunday counts as the end of the week)
     const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
     const sat = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 5);
@@ -1527,37 +1630,27 @@
   // ===== Summary tab: visits by buyer =====
   // Bar order (left to right)
   const BUYERS = [
-    { name: 'A&F',       color: '#16867A' },
-    { name: 'AEO',       color: '#7B5EA7' },
-    { name: 'CostCo',    color: '#1B3A63' },
-    { name: 'Cotton On', color: '#E67E22' },
-    { name: 'Pink',      color: '#D6558F' },
-    { name: 'Target',    color: '#C0392B' },
-    { name: 'Wal-Mart',  color: '#2F80C4' },
-    { name: 'F6 Uniqlo', color: '#B8860B' },
-    { name: 'F7 Uniqlo', color: '#6B7B8C' },
-    { name: 'Office',    color: '#1E8E5A' }
+    { name: 'A&F',              color: '#16867A' },
+    { name: 'AEO',              color: '#7B5EA7' },
+    { name: "Pink/Carter's",    color: '#D6558F' },
+    { name: 'CostCo',           color: '#1B3A63' },
+    { name: 'Duluth/Cotton-On', color: '#E67E22' },
+    { name: 'Target',           color: '#C0392B' },
+    { name: 'F6 Uniqlo',        color: '#B8860B' },
+    { name: 'F7 Uniqlo',        color: '#6B7B8C' },
+    { name: 'Wal-Mart',         color: '#2F80C4' },
+    { name: 'Lab',              color: '#1E8E5A' },
+    { name: 'Other',            color: '#A0522D' }
   ];
 
-  // USV Staff In Charge -> Buyer
-  const STAFF_TO_BUYER_RAW = {
-    'Jenny-Trúc (7690)': 'CostCo',
-    'Jessica-Ly (7728)': 'Target',
-    'Kayla-Vân (-)': 'Pink',
-    'Sunshine-Thảo (-)': 'Cotton On',
-    'Sky-Huyền (7758)': 'A&F',
-    'Mini-Tú (7758)': 'Wal-Mart',
-    'Hari-Trúc (7783)': 'Wal-Mart',
-    'Lan (-)': 'Wal-Mart',
-    'Mint-Hạ (7758)': 'AEO',
-    'Amber-Hà (5841)': 'F6 Uniqlo',
-    'Peony-Châu (5876)': 'F7 Uniqlo',
-    'Tham-Thắm (7726)': 'Office',
-    'Charlie-Hiếu (7734)': 'Office'
-  };
+  // Company/ Buyer value -> chart bucket: a listed buyer, otherwise "Other" (typed text); empty -> ''
   const normKey = s => String(s || '').normalize('NFC').replace(/\s+/g, '').toLowerCase();
-  const STAFF_TO_BUYER = {};
-  Object.keys(STAFF_TO_BUYER_RAW).forEach(k => { STAFF_TO_BUYER[normKey(k)] = STAFF_TO_BUYER_RAW[k]; });
+  function buyerOf(value){
+    const v = normKey(value);
+    if(!v) return '';
+    const hit = BUYERS.find(b => normKey(b.name) === v);
+    return hit ? hit.name : 'Other';
+  }
 
   const weekSelect = document.getElementById('weekSelect');
   const monthSelect = document.getElementById('monthSelect');
@@ -1595,11 +1688,12 @@
     const seen = new Set(), seenUnmapped = new Set();
     entries.forEach(e => {
       if(e.cancelled) return;
-      const buyer = STAFF_TO_BUYER[normKey(e.usvStaff)];
-      const company = String(e.companyBuyer || '').trim().toLowerCase();
+      const buyer = buyerOf(e.companyBuyer);
+      // listed buyers: 1 visit per buyer per day; Other: 1 visit per distinct typed company per day
+      const company = buyer === 'Other' ? String(e.companyBuyer || '').trim().toLowerCase() : '';
       visitDays(e).forEach(day => {
         if(!inRange(day)) return;
-        if(!buyer){ seenUnmapped.add(day + '|' + company); return; }
+        if(!buyer){ seenUnmapped.add(day + '|' + e.id); return; }
         const key = buyer + '|' + day + '|' + company;
         if(seen.has(key)) return;
         seen.add(key);
@@ -1642,8 +1736,8 @@
         svg += `<rect x="${cx - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="2" fill="${b.color}"><title>${escapeHtml(b.name)}: ${v} visit(s)</title></rect>`;
         svg += `<text x="${cx}" y="${y - 5}" text-anchor="middle" font-size="11" font-weight="700" fill="#232A31">${v}</text>`;
       }
-      b.name.split(' ').forEach((w, j) => {
-        svg += `<text x="${cx}" y="${T + ph + 16 + j * 13}" text-anchor="middle" font-size="10.5" fill="#232A31">${escapeHtml(w)}</text>`;
+      b.name.replace('/', '/ ').split(' ').forEach((w, j) => {
+        svg += `<text x="${cx}" y="${T + ph + 16 + j * 13}" text-anchor="middle" font-size="9.5" fill="#232A31">${escapeHtml(w)}</text>`;
       });
     });
     // Average line: mean visits across the buyers shown, dashed black, label "Avg <rounded integer>"
@@ -1758,7 +1852,7 @@
     document.getElementById(prefix + 'Bar').innerHTML = barChartHtml(result.counts);
     document.getElementById(prefix + 'Pie').innerHTML = pieChartHtml(result.counts, result.total);
     document.getElementById(prefix + 'Note').textContent = result.unmapped > 0
-      ? `${result.unmapped} visit(s) without a USV Staff In Charge mapped to a buyer are not shown.` : '';
+      ? `${result.unmapped} visit(s) without a Company/ Buyer are not shown.` : '';
   }
 
   function refreshSummary(rebuildOptions){
