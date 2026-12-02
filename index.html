@@ -262,17 +262,36 @@
   .time-pick-btn:hover{ background:#EEF1F5; }
   .time-pick-btn svg{ width:15px; height:15px; pointer-events:none; }
 
-  .time-native{
+  .time-pop{
     position:absolute;
-    right:0;
-    bottom:0;
-    width:1px;
-    height:1px;
-    opacity:0;
-    pointer-events:none;
-    border:0;
-    padding:0;
+    top:calc(100% + 4px);
+    left:0;
+    z-index:60;
+    background:var(--white);
+    border:1px solid var(--border);
+    border-radius:6px;
+    box-shadow:0 6px 20px rgba(0,0,0,0.22);
+    padding:8px;
+    display:flex;
+    flex-direction:column;
+    gap:8px;
   }
+  .time-pop[hidden]{ display:none; }
+  .tp-cols{ display:flex; gap:6px; }
+  .tp-col{ display:flex; flex-direction:column; gap:2px; width:50px; max-height:168px; overflow-y:auto; }
+  .tp-col.tp-ap{ overflow:visible; max-height:none; justify-content:flex-start; }
+  .tp-head{ font-size:10px; font-weight:700; color:var(--text-muted); text-align:center; margin-bottom:2px; }
+  .tp-item{
+    border:none; background:transparent; color:var(--text);
+    font-size:12px; padding:5px 0; border-radius:4px; cursor:pointer; text-align:center; flex:none;
+  }
+  .tp-item:hover{ background:#EEF1F5; }
+  .tp-item.active{ background:var(--navy); color:var(--white); font-weight:700; }
+  .tp-done{
+    border:none; background:var(--green); color:var(--white); font-size:12px; font-weight:700;
+    border-radius:4px; padding:5px 0; cursor:pointer;
+  }
+  .tp-done:hover{ background:var(--green-hover); }
 
   .time-input-row select{
     width:58px;
@@ -548,6 +567,8 @@
   .update-tag.cancelled{ background:#C0392B; }
   .update-body{ min-width:0; overflow-wrap:anywhere; }
   .update-body b{ color:var(--navy); }
+  .update-name{ color:var(--navy); }
+  .update-meta .update-chg, .update-name .update-chg{ font-weight:800; color:var(--navy); }
   .update-item.cancelled .update-body{ text-decoration:line-through; color:var(--text-muted); }
   .update-meta{ color:var(--text-muted); }
   .update-changed{ color:#2E68C4; font-weight:600; }
@@ -687,7 +708,7 @@
               <button type="button" class="time-pick-btn" id="timePickBtn" aria-label="Pick time" title="Pick time">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
               </button>
-              <input type="time" id="timeNative" class="time-native" tabindex="-1" aria-hidden="true">
+              <div class="time-pop" id="timePop" hidden></div>
             </div>
           </div>
         </div>
@@ -868,33 +889,66 @@
     });
   });
 
-  // Time picker: the clock icon (or the field itself) opens the native hour/minute picker
-  const timeNativeEl = document.getElementById('timeNative');
+  // Time picker: the clock icon (or the field itself) opens a popup with Hour / Minute / AM-PM (AM on top, PM below)
+  const timePopEl = document.getElementById('timePop');
+  const tp = { h: null, m: null, ap: null };
+  function buildTimePop(){
+    let hours = '', mins = '';
+    for(let h = 1; h <= 12; h++) hours += `<button type="button" class="tp-item" data-k="h" data-v="${h}">${String(h).padStart(2, '0')}</button>`;
+    for(let m = 0; m < 60; m++) mins += `<button type="button" class="tp-item" data-k="m" data-v="${m}">${String(m).padStart(2, '0')}</button>`;
+    timePopEl.innerHTML =
+      '<div class="tp-cols">' +
+        `<div><div class="tp-head">Hour</div><div class="tp-col" data-col="h">${hours}</div></div>` +
+        `<div><div class="tp-head">Min</div><div class="tp-col" data-col="m">${mins}</div></div>` +
+        '<div><div class="tp-head">&nbsp;</div><div class="tp-col tp-ap">' +
+          '<button type="button" class="tp-item" data-k="ap" data-v="AM">AM</button>' +
+          '<button type="button" class="tp-item" data-k="ap" data-v="PM">PM</button>' +
+        '</div></div>' +
+      '</div><button type="button" class="tp-done">OK</button>';
+  }
+  buildTimePop();
+  function markTimePop(scroll){
+    timePopEl.querySelectorAll('.tp-item').forEach(b => {
+      const on = String(tp[b.dataset.k]) === b.dataset.v;
+      b.classList.toggle('active', on);
+      if(on && scroll && b.dataset.k !== 'ap'){
+        const col = b.parentElement;
+        col.scrollTop = b.offsetTop - col.offsetTop - col.clientHeight / 2 + b.offsetHeight / 2;
+      }
+    });
+  }
+  function writeTimeValue(){
+    timeInputEl.value = String(tp.h).padStart(2, '0') + ':' + String(tp.m).padStart(2, '0') + ' ' + tp.ap;
+  }
   function openTimePicker(){
+    if(!timePopEl.hidden){ timePopEl.hidden = true; return; }
     const m = /^(\d{2}):(\d{2})\s*(AM|PM)$/.exec(timeInputEl.value);
-    if(m){
-      let h = +m[1] % 12;
-      if(m[3] === 'PM') h += 12;
-      timeNativeEl.value = String(h).padStart(2, '0') + ':' + m[2];
-    } else {
-      timeNativeEl.value = '';
-    }
-    try{ timeNativeEl.showPicker(); }catch(e){ timeNativeEl.focus(); timeNativeEl.click(); }
+    tp.h = m ? +m[1] : null; tp.m = m ? +m[2] : null; tp.ap = m ? m[3] : null;
+    timePopEl.hidden = false;
+    markTimePop(true);
   }
-  function applyNativeTime(){
-    const m = /^(\d{2}):(\d{2})$/.exec(timeNativeEl.value);
-    if(!m) return;
-    const h24 = +m[1];
-    timeInputEl.value = String(h24 % 12 === 0 ? 12 : h24 % 12).padStart(2, '0') + ':' + m[2] + ' ' + (h24 >= 12 ? 'PM' : 'AM');
-  }
-  timeNativeEl.addEventListener('change', applyNativeTime);
-  timeNativeEl.addEventListener('input', applyNativeTime);
+  timePopEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if(e.target.closest('.tp-done')){ timePopEl.hidden = true; return; }
+    const b = e.target.closest('.tp-item');
+    if(!b) return;
+    tp[b.dataset.k] = b.dataset.k === 'ap' ? b.dataset.v : +b.dataset.v;
+    if(tp.h === null) tp.h = 12;
+    if(tp.m === null) tp.m = 0;
+    if(tp.ap === null) tp.ap = 'AM';
+    writeTimeValue();
+    markTimePop(false);
+  });
+  document.addEventListener('click', (e) => {
+    if(!timePopEl.hidden && !e.target.closest('.time-wrap')) timePopEl.hidden = true;
+  });
+  document.addEventListener('keydown', (e) => { if(e.key === 'Escape') timePopEl.hidden = true; });
 
   // Time field shows the full value, e.g. 09:30 AM
   const timeInputEl = document.getElementById('timeInput');
 
-  document.getElementById('timePickBtn').addEventListener('click', openTimePicker);
-  timeInputEl.addEventListener('click', openTimePicker);
+  document.getElementById('timePickBtn').addEventListener('click', (e) => { e.stopPropagation(); openTimePicker(); });
+  timeInputEl.addEventListener('click', (e) => { e.stopPropagation(); openTimePicker(); });
 
   // Entry List state
   const entries = [];
@@ -1003,13 +1057,24 @@
       const type = isCancel ? 'cancelled' : (isNew ? 'new' : 'revised');
       const tag = isCancel ? 'Cancelled' : (isNew ? 'New' : 'Revised');
       const range = e.from ? (fmtYmdSlash(e.from) + (e.to && e.to !== e.from ? '~' + fmtYmdSlash(e.to) : '')) : '';
-      const meta = [e.companyBuyer, e.factoryDept, range, e.time, e.usvStaff].filter(Boolean).map(escapeHtml).join(' · ');
-      let changed = '';
-      if(type === 'revised' && e.revisedOn === today && Array.isArray(e.changed) && e.changed.length){
-        changed = `<div class="update-changed">Changed: ${e.changed.map(k => escapeHtml(labelOf[k] || k)).join(', ')}</div>`;
+      let nameHtml, meta, changed = '';
+      if(type === 'revised'){
+        // Revised: Visitor Name, Company/ Buyer, Factory/Dept. (plus dates / time when they were changed); changed values in bold
+        const ch = (Array.isArray(e.changed) ? e.changed : []);
+        const fmt = (key, text) => ch.includes(key) ? `<b class="update-chg">${escapeHtml(text)}</b>` : escapeHtml(text);
+        nameHtml = `<span class="update-name">${fmt('visitorName', e.visitorName || '')}</span>`;
+        const parts = [];
+        if(e.companyBuyer) parts.push(fmt('companyBuyer', e.companyBuyer));
+        if(e.factoryDept) parts.push(fmt('factoryDept', e.factoryDept));
+        if(range && (ch.includes('from') || ch.includes('to'))) parts.push(fmt('from', range));
+        if(e.time && ch.includes('time')) parts.push(fmt('time', e.time));
+        meta = parts.join(' · ');
+      } else {
+        nameHtml = `<b>${escapeHtml(e.visitorName || '')}</b>`;
+        meta = [e.companyBuyer, e.factoryDept, range, e.time, e.usvStaff].filter(Boolean).map(escapeHtml).join(' · ');
       }
       html += `<div class="update-item ${type}"><span class="update-tag ${type}">${tag}</span>` +
-        `<div class="update-body"><b>${escapeHtml(e.visitorName || '')}</b>` +
+        `<div class="update-body">${nameHtml}` +
         (meta ? ` <span class="update-meta">— ${meta}</span>` : '') + changed + '</div></div>';
     });
     box.innerHTML = html + '</div>';
