@@ -683,16 +683,12 @@
           <label for="timeInput">Time</label>
           <div class="time-input-row">
             <div class="time-wrap">
-              <input type="text" id="timeInput" placeholder="HH:MM" readonly>
+              <input type="text" id="timeInput" placeholder="HH:MM AM" readonly>
               <button type="button" class="time-pick-btn" id="timePickBtn" aria-label="Pick time" title="Pick time">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
               </button>
               <input type="time" id="timeNative" class="time-native" tabindex="-1" aria-hidden="true">
             </div>
-            <select id="ampmSelect">
-              <option>AM</option>
-              <option>PM</option>
-            </select>
           </div>
         </div>
 
@@ -875,10 +871,10 @@
   // Time picker: the clock icon (or the field itself) opens the native hour/minute picker
   const timeNativeEl = document.getElementById('timeNative');
   function openTimePicker(){
-    const m = /^(\d{2}):(\d{2})$/.exec(timeInputEl.value);
+    const m = /^(\d{2}):(\d{2})\s*(AM|PM)$/.exec(timeInputEl.value);
     if(m){
       let h = +m[1] % 12;
-      if(ampmSelectEl.value === 'PM') h += 12;
+      if(m[3] === 'PM') h += 12;
       timeNativeEl.value = String(h).padStart(2, '0') + ':' + m[2];
     } else {
       timeNativeEl.value = '';
@@ -889,54 +885,16 @@
     const m = /^(\d{2}):(\d{2})$/.exec(timeNativeEl.value);
     if(!m) return;
     const h24 = +m[1];
-    timeInputEl.value = String(h24 % 12 === 0 ? 12 : h24 % 12).padStart(2, '0') + ':' + m[2];
-    ampmSelectEl.value = h24 >= 12 ? 'PM' : 'AM';
+    timeInputEl.value = String(h24 % 12 === 0 ? 12 : h24 % 12).padStart(2, '0') + ':' + m[2] + ' ' + (h24 >= 12 ? 'PM' : 'AM');
   }
   timeNativeEl.addEventListener('change', applyNativeTime);
   timeNativeEl.addEventListener('input', applyNativeTime);
 
-  // Time field: auto-format HH:MM as the user types, AM/PM via dropdown
+  // Time field shows the full value, e.g. 09:30 AM
   const timeInputEl = document.getElementById('timeInput');
-  const ampmSelectEl = document.getElementById('ampmSelect');
 
   document.getElementById('timePickBtn').addEventListener('click', openTimePicker);
   timeInputEl.addEventListener('click', openTimePicker);
-
-  timeInputEl.addEventListener('input', () => {
-    let digits = timeInputEl.value.replace(/\D/g, '').slice(0, 4);
-    if(digits.length >= 3){
-      timeInputEl.value = digits.slice(0, 2) + ':' + digits.slice(2);
-    } else {
-      timeInputEl.value = digits;
-    }
-  });
-
-  timeInputEl.addEventListener('blur', () => {
-    const digits = timeInputEl.value.replace(/\D/g, '');
-    if(digits.length === 0){
-      timeInputEl.value = '';
-      return;
-    }
-    let hourRaw = parseInt(digits.slice(0, 2), 10);
-    if(isNaN(hourRaw)) hourRaw = 0;
-    if(hourRaw > 23) hourRaw = 23;
-    let m = parseInt(digits.slice(2, 4), 10) || 0;
-    if(m > 59) m = 59;
-
-    let hour12, ampm;
-    if(hourRaw === 0){
-      hour12 = 12; ampm = 'AM';
-    } else if(hourRaw <= 11){
-      hour12 = hourRaw; ampm = 'AM';
-    } else if(hourRaw === 12){
-      hour12 = 12; ampm = 'PM';
-    } else {
-      hour12 = hourRaw - 12; ampm = 'PM';
-    }
-
-    timeInputEl.value = String(hour12).padStart(2, '0') + ':' + String(m).padStart(2, '0');
-    ampmSelectEl.value = ampm;
-  });
 
   // Entry List state
   const entries = [];
@@ -1210,7 +1168,6 @@
     document.getElementById('usvStaff').value = '';
     document.getElementById('foreignerManager').value = '';
     timeInputEl.value = '';
-    ampmSelectEl.value = 'AM';
   }
 
   function exitReviseMode(){
@@ -1223,8 +1180,7 @@
     document.getElementById('fromDate').value = entry.from || '';
     document.getElementById('toDate').value = entry.to || '';
     const m = /^(\d{2}:\d{2})\s*(AM|PM)$/.exec(entry.time || '');
-    timeInputEl.value = m ? m[1] : '';
-    ampmSelectEl.value = m ? m[2] : 'AM';
+    timeInputEl.value = m ? `${m[1]} ${m[2]}` : '';
     document.getElementById('visitorName').value = entry.visitorName || '';
     setBuyerField(entry.companyBuyer || '');
     document.getElementById('factoryDept').value = entry.factoryDept || '';
@@ -1414,7 +1370,7 @@
       return;
     }
 
-    const timeVal = timeInputEl.value ? `${timeInputEl.value} ${ampmSelectEl.value}` : '';
+    const timeVal = timeInputEl.value;
 
     const data = {
       from: document.getElementById('fromDate').value,
