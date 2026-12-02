@@ -475,6 +475,9 @@
 
   /* Entry List header + search */
   .list-header{ display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .list-title-wrap{ display:flex; align-items:center; gap:14px; }
+  .week-badge{ font-size:12px; font-weight:600; color:var(--text-muted); }
+  .week-badge b{ color:var(--green); font-size:13px; }
   .list-search{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
   .search-item{ display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; }
   .search-item input,
@@ -736,9 +739,11 @@
 
     <div class="block" id="entry-list-block">
       <div class="list-header">
-        <div class="block-title">Entry List</div>
+        <div class="list-title-wrap">
+          <div class="block-title">Entry List</div>
+          <span class="week-badge">Week <b id="weekValue"></b></span>
+        </div>
         <div class="list-search">
-          <div class="search-item"><label for="searchWeek">Week</label><select id="searchWeek"></select></div>
           <div class="search-item"><label for="searchFrom">From</label><input type="date" id="searchFrom"></div>
           <div class="search-item"><label for="searchTo">To</label><input type="date" id="searchTo"></div>
           <div class="search-item"><label for="searchTeam">Team</label><select id="searchTeam"></select></div>
@@ -922,53 +927,26 @@
     const start = e.from || e.to || '', end = e.to || e.from || '';
     if(sf && (!end || end < sf)) return false;
     if(st && (!start || start > st)) return false;
-    // Week filter (default = current week); ignored when a From / To date range is typed in
-    if(!sf && !st && searchWeek.value){
-      const mon = searchWeek.value, sun = ymd(addDays(parseYmd(mon), 6));
+    // Only the current week is listed; a From / To date range typed in the search overrides this
+    if(!sf && !st){
+      const mon = ymd(mondayOf(new Date())), sun = ymd(addDays(parseYmd(mon), 6));
       if(!end || end < mon || !start || start > sun) return false;
     }
     return true;
   }
 
-  // Week dropdown (Mon~Sat label): weeks of every year found in the data + the current year; current week by default
-  const searchWeek = document.getElementById('searchWeek');
-  function populateSearchWeek(){
-    const curYear = new Date().getFullYear();
-    const years = new Set([curYear]);
-    entries.forEach(e => [e.from, e.to].forEach(s => { const d = parseYmd(s); if(d) years.add(d.getFullYear()); }));
-    const mondays = [];
-    years.forEach(y => {
-      let m = mondayOf(new Date(y, 0, 1));
-      if(addDays(m, 5) < new Date(y, 0, 1)) m = addDays(m, 7);
-      const last = mondayOf(new Date(y, 11, 31));
-      for(; m <= last; m = addDays(m, 7)) mondays.push(new Date(m));
-    });
-    mondays.sort((a, b) => b - a);
-    const multiYear = years.size > 1;
-    const curMon = ymd(mondayOf(new Date()));
-    const prev = searchWeek.value;
-    searchWeek.innerHTML = mondays.map(m => {
-      const sat = addDays(m, 5);
-      const label = (multiYear ? m.getFullYear() + ' · ' : '') + `${m.getMonth() + 1}.${m.getDate()}~${sat.getMonth() + 1}.${sat.getDate()}`;
-      return `<option value="${ymd(m)}">${label}</option>`;
-    }).join('');
-    const want = prev && mondays.some(m => ymd(m) === prev) ? prev : curMon;
-    searchWeek.value = want;
+  // Current week (Mon~Sat label) shown next to the Entry List title; updated on every render
+  function updateWeekBadge(){
+    const mon = mondayOf(new Date()), sat = addDays(mon, 5);
+    document.getElementById('weekValue').textContent = `${mon.getMonth() + 1}.${mon.getDate()}~${sat.getMonth() + 1}.${sat.getDate()}`;
   }
-  populateSearchWeek();
 
   [searchFrom, searchTo, searchTeam, searchFactory].forEach(el => el.addEventListener('change', () => renderEntryList()));
-  // Choosing another week shows it right away and reloads the data from the backend
-  searchWeek.addEventListener('change', () => {
-    renderEntryList();
-    reloadEntries(true);
-  });
   document.getElementById('searchClear').addEventListener('click', () => {
     searchFrom.value = '';
     searchTo.value = '';
     searchTeam.value = '';
     searchFactory.value = '';
-    searchWeek.value = ymd(mondayOf(new Date()));
     renderEntryList();
   });
 
@@ -1010,6 +988,7 @@
   }
 
   function renderEntryList(){
+    updateWeekBadge();
     renderEntryTable();
     renderUpdateBlock();
   }
@@ -1311,7 +1290,6 @@
       if(pendingSaves > 0) return;   // do not overwrite rows that are still being saved
       entries.length = 0;
       list.forEach(e => entries.push(e));
-      populateSearchWeek();
       if(editingId !== null && !entries.some(e => e.id === editingId)){
         exitReviseMode();
         resetForm();
@@ -1490,8 +1468,7 @@
 
   // Sheet name like the template ("9.21~9.26"): Monday ~ Saturday of the current week
   function weekSheetName(){
-    // Uses the week chosen in the Entry List (current week by default)
-    const now = parseYmd(searchWeek.value) || new Date();
+    const now = new Date();
     const back = (now.getDay() + 6) % 7;            // days since Monday (Sunday counts as the end of the week)
     const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
     const sat = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 5);
