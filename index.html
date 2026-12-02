@@ -1810,10 +1810,11 @@
         svg += `<text x="${cx}" y="${T + ph + 16 + j * 13}" text-anchor="middle" font-size="9.5" fill="#232A31">${escapeHtml(w)}</text>`;
       });
     });
-    // Average line: mean visits across the buyers shown, dashed black, label "Avg <rounded integer>"
+    // Average line: total visits / number of teams with visitors (teams with 0 are excluded), dashed black, label "Avg <rounded integer>"
     const sum = vals.reduce((t, v) => t + v, 0);
     if(sum > 0){
-      const avg = sum / BUYERS.length;
+      const active = vals.filter(v => v > 0).length;   // only teams that had visitors in this period
+      const avg = sum / active;
       const ay = T + ph - (avg / yMax) * ph;
       svg += `<line x1="${L}" x2="${W - R}" y1="${ay}" y2="${ay}" stroke="#000" stroke-width="1.2" stroke-dasharray="5 4"/>`;
       svg += `<text x="${W - R - 2}" y="${ay - 5}" text-anchor="end" font-size="11" font-weight="700" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">Avg ${Math.round(avg)}</text>`;
