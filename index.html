@@ -231,9 +231,47 @@
     gap:5px;
   }
 
-  .time-input-row input[type="text"]{
+  .time-wrap{
+    position:relative;
     flex:1;
     min-width:0;
+  }
+
+  .time-wrap input[type="text"]{
+    padding-right:28px;
+    cursor:pointer;
+  }
+
+  .time-pick-btn{
+    position:absolute;
+    top:1px;
+    right:1px;
+    bottom:1px;
+    width:26px;
+    padding:0;
+    border:none;
+    background:transparent;
+    color:var(--navy);
+    cursor:pointer;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    border-radius:0 3px 3px 0;
+  }
+
+  .time-pick-btn:hover{ background:#EEF1F5; }
+  .time-pick-btn svg{ width:15px; height:15px; pointer-events:none; }
+
+  .time-native{
+    position:absolute;
+    right:0;
+    bottom:0;
+    width:1px;
+    height:1px;
+    opacity:0;
+    pointer-events:none;
+    border:0;
+    padding:0;
   }
 
   .time-input-row select{
@@ -644,7 +682,13 @@
         <div class="field">
           <label for="timeInput">Time</label>
           <div class="time-input-row">
-            <input type="text" id="timeInput" placeholder="HH:MM" inputmode="numeric" maxlength="5">
+            <div class="time-wrap">
+              <input type="text" id="timeInput" placeholder="HH:MM" readonly>
+              <button type="button" class="time-pick-btn" id="timePickBtn" aria-label="Pick time" title="Pick time">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              </button>
+              <input type="time" id="timeNative" class="time-native" tabindex="-1" aria-hidden="true">
+            </div>
             <select id="ampmSelect">
               <option>AM</option>
               <option>PM</option>
@@ -828,9 +872,35 @@
     });
   });
 
+  // Time picker: the clock icon (or the field itself) opens the native hour/minute picker
+  const timeNativeEl = document.getElementById('timeNative');
+  function openTimePicker(){
+    const m = /^(\d{2}):(\d{2})$/.exec(timeInputEl.value);
+    if(m){
+      let h = +m[1] % 12;
+      if(ampmSelectEl.value === 'PM') h += 12;
+      timeNativeEl.value = String(h).padStart(2, '0') + ':' + m[2];
+    } else {
+      timeNativeEl.value = '';
+    }
+    try{ timeNativeEl.showPicker(); }catch(e){ timeNativeEl.focus(); timeNativeEl.click(); }
+  }
+  function applyNativeTime(){
+    const m = /^(\d{2}):(\d{2})$/.exec(timeNativeEl.value);
+    if(!m) return;
+    const h24 = +m[1];
+    timeInputEl.value = String(h24 % 12 === 0 ? 12 : h24 % 12).padStart(2, '0') + ':' + m[2];
+    ampmSelectEl.value = h24 >= 12 ? 'PM' : 'AM';
+  }
+  timeNativeEl.addEventListener('change', applyNativeTime);
+  timeNativeEl.addEventListener('input', applyNativeTime);
+
   // Time field: auto-format HH:MM as the user types, AM/PM via dropdown
   const timeInputEl = document.getElementById('timeInput');
   const ampmSelectEl = document.getElementById('ampmSelect');
+
+  document.getElementById('timePickBtn').addEventListener('click', openTimePicker);
+  timeInputEl.addEventListener('click', openTimePicker);
 
   timeInputEl.addEventListener('input', () => {
     let digits = timeInputEl.value.replace(/\D/g, '').slice(0, 4);
