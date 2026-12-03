@@ -1033,15 +1033,21 @@
     renderEntryList();
   });
 
+  // A row counts as "new" when it was added today and was not cancelled today
+  function isNewToday(e, today){
+    return e.createdOn === today && !(e.cancelled && e.revisedOn === today);
+  }
+
   // Update block: only entries added or revised today (list resets automatically after midnight)
   function renderUpdateBlock(){
     const today = todayStr();
     const box = document.getElementById('updateContainer');
     const items = entries.filter(e => e.id >= 0 && (e.createdOn === today || e.revisedOn === today))   // new rows appear only once saved
       .sort((a, b) => {
-        const pa = a.id < 0, pb = b.id < 0;          // rows still being saved are the newest
-        if(pa !== pb) return pa ? -1 : 1;
-        return pa ? a.id - b.id : (Number(b.id) || 0) - (Number(a.id) || 0);
+        // newly added rows first (upper group), revised / cancelled rows after them (lower group); newest first inside each group
+        const ga = isNewToday(a, today) ? 0 : 1, gb = isNewToday(b, today) ? 0 : 1;
+        if(ga !== gb) return ga - gb;
+        return (Number(b.id) || 0) - (Number(a.id) || 0);
       });
     document.getElementById('updateDate').textContent = fmtYmdSlash(today);
     document.getElementById('updateCount').textContent = items.length ? `Total: ${items.length}` : '';
@@ -1054,7 +1060,7 @@
     let html = '<div class="update-list">';
     items.forEach(e => {
       const isCancel = !!e.cancelled && e.revisedOn === today;
-      const isNew = e.createdOn === today;
+      const isNew = isNewToday(e, today);
       const type = isCancel ? 'cancelled' : (isNew ? 'new' : 'revised');
       const tag = isCancel ? 'Cancelled' : (isNew ? 'New' : 'Revised');
       const range = e.from ? (fmtYmdSlash(e.from) + (e.to && e.to !== e.from ? '~' + fmtYmdSlash(e.to) : '')) : '';
@@ -1069,13 +1075,20 @@
           .forEach(([k, v]) => { if(v) parts.push(fmt(k, v)); });
         nameHtml = '';
         meta = parts.join(' · ');
+      } else if(type === 'new'){
+        // New: same field order as Revised, all regular weight, with a bold "New Add" at the end of the line
+        const parts = [fmtYmdSlash(e.from), fmtYmdSlash(e.to), e.time, e.visitorName, e.companyBuyer, e.factoryDept]
+          .filter(Boolean).map(escapeHtml);
+        parts.push('<b class="update-chg">New Add</b>');
+        nameHtml = '';
+        meta = parts.join(' · ');
       } else {
         nameHtml = `<b>${escapeHtml(e.visitorName || '')}</b>`;
         meta = [e.companyBuyer, e.factoryDept, range, e.time, e.usvStaff].filter(Boolean).map(escapeHtml).join(' · ');
       }
       html += `<div class="update-item ${type}"><span class="update-tag ${type}">${tag}</span>` +
         `<div class="update-body">${nameHtml}` +
-        (meta ? (type === 'revised' ? `<span class="update-meta update-revised">${meta}</span>` : ` <span class="update-meta">— ${meta}</span>`) : '') + changed + '</div></div>';
+        (meta ? ((type === 'revised' || type === 'new') ? `<span class="update-meta update-revised">${meta}</span>` : ` <span class="update-meta">— ${meta}</span>`) : '') + changed + '</div></div>';
     });
     box.innerHTML = html + '</div>';
   }
